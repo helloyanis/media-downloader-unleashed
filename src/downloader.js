@@ -143,11 +143,44 @@ function registerAbortController(requestId, url) {
   });
   return abortController;
 }
+
+async function applySegmentParamOverrides(url) {
+  try {
+    const urlObj = new URL(url);
+    const dirKey = urlObj.origin + urlObj.pathname.substring(0, urlObj.pathname.lastIndexOf('/') + 1);
+    const stored = await browser.storage.session.get('segmentParamOverrides');
+    const overrides = (stored && stored.segmentParamOverrides) ? stored.segmentParamOverrides : {};
+    const matchingDirKey = Object.keys(overrides)
+      .filter(key => dirKey.startsWith(key))
+      .sort((a, b) => b.length - a.length)[0];
+    const overrideForDir = matchingDirKey ? overrides[matchingDirKey] : null;
+    let updated = false;
+
+    if (overrideForDir && overrideForDir.extraParams) {
+      for (const [key, value] of Object.entries(overrideForDir.extraParams)) {
+        if (!urlObj.searchParams.has(key)) {
+          urlObj.searchParams.append(key, value);
+          updated = true;
+        }
+      }
+    }
+
+    if (updated) {
+      console.debug('Appended override params to media URL:', urlObj.href);
+    }
+    return urlObj.href;
+  } catch (e) {
+    console.debug('Failed to apply media URL param overrides for', url, e);
+    return url;
+  }
+}
+
 /**
  * Tries to fetch from IndexedDB cache first.
  * If missing, falls back to network fetch.
  */
 async function fetchWithCache(url, options = {}, skipCache = false) {
+  url = await applySegmentParamOverrides(url);
 
   if (skipCache || (browser.extension.inIncognitoContext && await browser.storage.local.get("media-cache-private").then((result) => result["media-cache-private"]) !== "1") || (!browser.extension.inIncognitoContext && await browser.storage.local.get("media-cache").then((result) => result["media-cache"]) !== "1")) {
     // Bypass cache in incognito/private mode or if media-cache is disabled
@@ -647,28 +680,7 @@ async function downloadM3U8Offline(m3u8Url, fileName, headers, downloadMethod, r
 
         if (it.type === 'segment') {
           // fetch the segment
-          let segUrl = it.uri;
-          try {
-            // Attempt to append any recorded override query parameters for this segment directory
-            const segUrlObj = new URL(segUrl);
-            const dirKey = segUrlObj.origin + segUrlObj.pathname.substring(0, segUrlObj.pathname.lastIndexOf('/') + 1);
-            const stored = await browser.storage.session.get('segmentParamOverrides');
-            const overrides = (stored && stored.segmentParamOverrides) ? stored.segmentParamOverrides : {};
-            const overrideForDir = overrides[dirKey];
-            if (overrideForDir && overrideForDir.extraParams) {
-              for (const [k, v] of Object.entries(overrideForDir.extraParams)) {
-                if (!segUrlObj.searchParams.has(k)) {
-                  segUrlObj.searchParams.append(k, v);
-                }
-              }
-              segUrl = segUrlObj.href;
-              console.debug('Appended override params to segment URL:', segUrl);
-            }
-          } catch (e) {
-            console.debug('Failed to apply segment param overrides for', segUrl, e);
-          }
-
-          const res = await fetchWithCache(segUrl, fetchOpts, skipCache);
+          const res = await fetchWithCache(it.uri, fetchOpts, skipCache);
           let arr = new Uint8Array(await res.arrayBuffer());
 
           // container detection from first segment if unknown
@@ -1049,8 +1061,9 @@ async function downloadMPDOffline(mpdUrl, fileName, headers, downloadMethod, req
       body: request.method !== 'GET' ? request.requestBody : null,
       signal,
     };
+    const manifestUrl = await applySegmentParamOverrides(mpdUrl);
     const resp = downloadMethod === "browser"
-      ? await fetch(mpdUrl, manifestFetchOptions)
+      ? await fetch(manifestUrl, manifestFetchOptions)
       : await fetchWithCache(mpdUrl, manifestFetchOptions, skipCache);
     if (!resp.ok) throw new Error(`Failed to fetch MPD manifest: ${resp.status}.`);
     let mpdXmlText = await resp.text();
