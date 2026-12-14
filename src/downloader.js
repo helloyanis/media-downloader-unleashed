@@ -161,6 +161,7 @@ async function applySegmentParamOverrides(url) {
         if (!urlObj.searchParams.has(key)) {
           urlObj.searchParams.append(key, value);
           updated = true;
+          console.debug(`Appended override param ${key}=${value} to media URL:`, urlObj.href);
         }
       }
     }
@@ -1570,8 +1571,12 @@ async function downloadMPDOffline(mpdUrl, fileName, headers, downloadMethod, req
       return path
         .replace(/\$RepresentationID\$/g, rep.id)
         .replace(/\$Bandwidth\$/g, rep.bandwidth)
-        .replace(/\$Number\$/g, extra.number !== undefined ? String(extra.number) : "$Number$")
-        .replace(/\$Time\$/g, extra.time !== undefined ? String(extra.time) : "$Time$");
+        .replace(/\$(Number|Time)(?:%0(\d+)d)?\$/g, (match, variable, width) => {
+          const value = extra[variable.toLowerCase()];
+          if (value === undefined) return match;
+          const text = String(value);
+          return width ? text.padStart(parseInt(width, 10), "0") : text;
+        });
     }
 
     function buildSegmentUrlsForTemplate(rep) {
