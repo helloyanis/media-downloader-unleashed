@@ -705,12 +705,12 @@ async function downloadM3U8Offline(m3u8Url, fileName, headers, downloadMethod, r
               : makeSequenceIV(seq);
 
             try {
-              console.debug('key hex', Array.from(new Uint8Array(currentKeyBuffer)).map(b => b.toString(16).padStart(2, '0')).join(''), 'iv hex', Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''), 'for segment seq', seq, 'url', segUrl);
+              console.debug('key hex', Array.from(new Uint8Array(currentKeyBuffer)).map(b => b.toString(16).padStart(2, '0')).join(''), 'iv hex', Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''), 'for segment seq', seq, 'url', it.uri);
               console.debug('iv used for segment:', Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join(''));
 
               arr = await decryptSegment(arr, currentKeyBuffer, iv);
             } catch (e) {
-              throw new Error(`Decryption failed for segment ${segUrl}: ${e.message || e}`);
+              throw new Error(`Decryption failed for segment ${it.uri}: ${e.message || e}`);
             }
           }
 
